@@ -93,6 +93,10 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 | `PagesCrawled` meaning | Pages fetched as HTML and parsed (the rows with `CrawledAt` set) | Matches the rows that have a ratio |
 | Start page fails | Fetch error after retries, SSRF-blocked or not HTML → job `Failed` with a `FailureReason` | The UI shows why nothing was crawled |
 | Other page fails | Keep it as an uncrawled row, log a `Warning` with `{JobId}` `{Url}`, continue | One bad link doesn't fail the job |
+| Poison signal | The processor throws `PoisonMessageException` (unknown `jobId`); the consumer sends it to the DLT without retrying | One place for error routing |
+| Crawl input | `url` and `maxDepth` come from the `CrawlJobs` row; the message only identifies the job | The DB is the source of truth |
+| Status writes | Conditional `ExecuteUpdate … WHERE Status IN (…)`; `StartedAt` kept if already set; `PagesCrawled` reset to 0 on (re)start | Atomic; never overwrites an API cancel |
+| Invalid start URL in the DB | Job `Failed` ("Invalid start URL"), message committed (not DLT) | The message is fine; the job's data isn't |
 | Engine persistence | The engine writes through `IPageRepository` / `IEdgeRepository` / `ICrawlJobRepository` after every page | Live progress; simple |
 | Max pages meaning | Limits HTTP fetches (PDFs and failed fetches count) | Caps network work, the point of a safety limit |
 | Redirects | Row keeps the requested URL; links resolve against the final URL | Edges and rows stay consistent |
@@ -117,7 +121,7 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 - [x] `ILinkExtractor`, `IPageFetcher`, `ICrawlEngine` (BFS, depth, max pages, dedup, cancel check)
 - [x] SSRF guard (`InternalAddressFilter` + `SafeSocketConnector`) + unit tests for the filter; wired into HttpClient in the Host step
 - [x] Integration test: crawl local HTML fixtures through a fake `HttpMessageHandler`, against SQL Server in Testcontainers
-- [ ] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules
+- [x] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules + tests (real SQL, mocked engine)
 - [ ] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher
 - [ ] `/health` (DB + Kafka), Serilog (Console, File, Seq) with `{JobId}` log scopes
 - [ ] Dockerfile; README (how to run, message schema, idempotency, retries, DLQ, limitations)
@@ -136,4 +140,5 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 - Consumer step: `AutoOffsetReset` `Earliest` or `Latest`. Two `Pending` test jobs from the API already sit in `crawl-jobs.requested` (partition 0); `Earliest` makes them the first end-to-end test.
 - Host step: the resilience handler's total timeout throws Polly's `TimeoutRejectedException`, which `PageFetcher` doesn't catch yet; it must turn into a failed page, not a failed job.
 - Host step: blocked addresses (`BlockedAddressException`) shouldn't be retried by the resilience handler.
+- Canceled jobs: the worker leaves `CompletedAt` to the API's cancel endpoint. Should the worker set it when it stops a canceled crawl?
 - Smaller details (retry counts and delays) are asked as each step comes up.

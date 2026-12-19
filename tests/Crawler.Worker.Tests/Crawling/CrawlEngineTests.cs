@@ -15,7 +15,8 @@ namespace Crawler.Worker.Tests.Crawling;
 /// Crawls the local HTML fixtures in Fixtures/Site (served by a fake HttpMessageHandler, no internet)
 /// and checks what lands in a real SQL Server with the production schema.
 /// </summary>
-public class CrawlEngineTests(SqlServerFixture database) : IClassFixture<SqlServerFixture>
+[Collection(SqlServerCollection.Name)]
+public class CrawlEngineTests(SqlServerFixture database)
 {
     private const string Home = "http://site.test/";
     private const string PageA = "http://site.test/a";
@@ -147,22 +148,8 @@ public class CrawlEngineTests(SqlServerFixture database) : IClassFixture<SqlServ
     private static string ReadFixture(string fileName) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Site", fileName));
 
-    private async Task<long> CreateJobAsync(JobStatus status = JobStatus.Running)
-    {
-        await using var dbContext = database.CreateDbContext();
-        var job = new CrawlJob
-        {
-            JobId = Guid.NewGuid(),
-            Url = Home,
-            StartingDomain = "site.test",
-            MaxDepth = 2,
-            Status = status,
-            CreatedAt = DateTime.UtcNow
-        };
-        dbContext.CrawlJobs.Add(job);
-        await dbContext.SaveChangesAsync(CancellationToken);
-        return job.Id;
-    }
+    private async Task<long> CreateJobAsync(JobStatus status = JobStatus.Running) =>
+        (await database.CreateJobAsync(status, Home)).Id;
 
     private async Task<CrawlOutcome> CrawlAsync(long crawlJobId, FixtureHttpMessageHandler handler, int maxDepth = 2, int maxPages = 200)
     {

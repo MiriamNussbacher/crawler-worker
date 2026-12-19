@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Crawler.Worker.Domain;
 using Crawler.Worker.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,33 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public CrawlerDbContext CreateDbContext() =>
         new(new DbContextOptionsBuilder<CrawlerDbContext>().UseSqlServer(_connectionString).Options);
+
+    /// <summary>Inserts a job with a new JobId, as the API would, and returns it with its generated Id.</summary>
+    public async Task<CrawlJob> CreateJobAsync(
+        JobStatus status, string url, int maxDepth = 2, DateTime? startedAt = null, int pagesCrawled = 0)
+    {
+        await using var dbContext = CreateDbContext();
+        var job = new CrawlJob
+        {
+            JobId = Guid.NewGuid(),
+            Url = url,
+            StartingDomain = new Uri(url).Host,
+            MaxDepth = maxDepth,
+            Status = status,
+            PagesCrawled = pagesCrawled,
+            CreatedAt = DateTime.UtcNow,
+            StartedAt = startedAt
+        };
+        dbContext.CrawlJobs.Add(job);
+        await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return job;
+    }
+
+    public async Task<CrawlJob> ReadJobAsync(Guid jobId)
+    {
+        await using var dbContext = CreateDbContext();
+        return await dbContext.CrawlJobs.AsNoTracking().SingleAsync(job => job.JobId == jobId, TestContext.Current.CancellationToken);
+    }
 
     public ValueTask DisposeAsync() => _container.DisposeAsync();
 
