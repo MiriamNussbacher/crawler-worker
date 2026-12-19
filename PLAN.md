@@ -93,6 +93,13 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 | `PagesCrawled` meaning | Pages fetched as HTML and parsed (the rows with `CrawledAt` set) | Matches the rows that have a ratio |
 | Start page fails | Fetch error after retries, SSRF-blocked or not HTML → job `Failed` with a `FailureReason` | The UI shows why nothing was crawled |
 | Other page fails | Keep it as an uncrawled row, log a `Warning` with `{JobId}` `{Url}`, continue | One bad link doesn't fail the job |
+| Offset reset | `Earliest` | Jobs published before the worker's first start aren't lost |
+| Long crawls | `MaxPollIntervalMs` = 30 min (config) | A long crawl must not get the consumer kicked from the group |
+| Message retry policy | 3 attempts, backoff 2s then 4s, for any non-poison exception; then DLT + job `Failed` | Unknown bugs also end in the DLT instead of looping |
+| SQL retries | EF `EnableRetryOnFailure` | A deadlock retries one statement, not the whole crawl |
+| Concurrency | One message at a time; scale with more containers (≤ 3 partitions) | Simple offsets, no shared DbContext |
+| DLT publish fails | Exception escapes, host stops, no commit; Docker restarts it and the message is redelivered | Never drops a message silently |
+| Dockerfile | Repo root, `aspnet:10.0` (Debian), non-root, same layout as the API's | Compose builds from `../AltevaRCM.Worker` |
 | Poison signal | The processor throws `PoisonMessageException` (unknown `jobId`); the consumer sends it to the DLT without retrying | One place for error routing |
 | Crawl input | `url` and `maxDepth` come from the `CrawlJobs` row; the message only identifies the job | The DB is the source of truth |
 | Status writes | Conditional `ExecuteUpdate … WHERE Status IN (…)`; `StartedAt` kept if already set; `PagesCrawled` reset to 0 on (re)start | Atomic; never overwrites an API cancel |
@@ -122,9 +129,10 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 - [x] SSRF guard (`InternalAddressFilter` + `SafeSocketConnector`) + unit tests for the filter; wired into HttpClient in the Host step
 - [x] Integration test: crawl local HTML fixtures through a fake `HttpMessageHandler`, against SQL Server in Testcontainers
 - [x] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules + tests (real SQL, mocked engine)
-- [ ] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher
+- [x] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher + handler tests; DI wiring in `Program.cs`
+- [x] Dockerfile + .dockerignore at the repo root (image builds)
 - [ ] `/health` (DB + Kafka), Serilog (Console, File, Seq) with `{JobId}` log scopes
-- [ ] Dockerfile; README (how to run, message schema, idempotency, retries, DLQ, limitations)
+- [ ] README (how to run, message schema, idempotency, retries, DLQ, limitations)
 
 ## Verification
 
@@ -138,7 +146,5 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 ## Open questions
 
 - Consumer step: `AutoOffsetReset` `Earliest` or `Latest`. Two `Pending` test jobs from the API already sit in `crawl-jobs.requested` (partition 0); `Earliest` makes them the first end-to-end test.
-- Host step: the resilience handler's total timeout throws Polly's `TimeoutRejectedException`, which `PageFetcher` doesn't catch yet; it must turn into a failed page, not a failed job.
-- Host step: blocked addresses (`BlockedAddressException`) shouldn't be retried by the resilience handler.
 - Canceled jobs: the worker leaves `CompletedAt` to the API's cancel endpoint. Should the worker set it when it stops a canceled crawl?
 - Smaller details (retry counts and delays) are asked as each step comes up.

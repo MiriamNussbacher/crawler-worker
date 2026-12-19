@@ -1,3 +1,5 @@
+using Polly.Timeout;
+
 namespace Crawler.Worker.Services.Fetching;
 
 /// <summary>
@@ -38,6 +40,10 @@ public class PageFetcher(HttpClient httpClient) : IPageFetcher
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return PageFetchResult.Failed("Request timed out");
+        }
+        catch (TimeoutRejectedException)
+        {
+            return PageFetchResult.Failed("Request timed out after retries");
         }
     }
 }

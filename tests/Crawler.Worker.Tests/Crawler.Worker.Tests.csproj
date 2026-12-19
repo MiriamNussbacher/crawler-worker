@@ -32,6 +32,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Crawler.Worker.Services\Crawler.Worker.Services.csproj" />
     <ProjectReference Include="..\..\src\Crawler.Worker.Repositories\Crawler.Worker.Repositories.csproj" />
+    <ProjectReference Include="..\..\src\Crawler.Worker.Host\Crawler.Worker.Host.csproj" />
   </ItemGroup>
 
 </Project>
