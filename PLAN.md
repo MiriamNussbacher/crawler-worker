@@ -131,8 +131,9 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 - [x] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules + tests (real SQL, mocked engine)
 - [x] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher + handler tests; DI wiring in `Program.cs`
 - [x] Dockerfile + .dockerignore at the repo root (image builds)
-- [ ] `/health` (DB + Kafka), Serilog (Console, File, Seq) with `{JobId}` log scopes
-- [ ] README (how to run, message schema, idempotency, retries, DLQ, limitations)
+- [x] `/health` (DB + Kafka), Serilog (Console, File, Seq) with `{JobId}` log scopes
+- [x] README (how to run, message schema, idempotency, retries, DLQ, limitations)
+- [ ] Verify a full crawl end to end (local run so far: `/health` 200, messages consumed, jobs `Running → Failed` with reasons; `example.com` doesn't resolve on the dev machine)
 
 ## Verification
 
