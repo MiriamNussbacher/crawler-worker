@@ -68,6 +68,8 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 
 | Decision | Choice | Why |
 |----------|--------|-----|
+| Project settings | Repeated in each csproj (no `Directory.Build.props`); versions pinned inline | Same as the API repo |
+| Test stack | xunit.v3 3.2.2, xunit.runner.visualstudio 3.1.5, Microsoft.NET.Test.Sdk 18.13.0, Moq 4.21.0, coverlet 6.0.4 | Same as the API repo |
 | Host | `WebApplication` + `BackgroundService` consumer + `MapHealthChecks("/health")` (DB + Kafka checks) | Standard health checks and Serilog request logging |
 | Message granularity | One message per job; BFS runs in-process | Matches the fixed contract; depth, max-pages and dedup stay simple |
 | HTML parser | AngleSharp; HTML only if `Content-Type` is `text/html` | HTML5-compliant, handles `<base href>`, CSS selectors |
@@ -84,34 +86,53 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 | Message retries | In-process exponential backoff, max N attempts (config), then DLT | Simple; no extra topics |
 | Transient vs poison | Transient: transient SQL errors (deadlock, timeout, connection), broker errors. Poison (DLT at once, no retry): bad JSON, missing/invalid fields, unknown `jobId` | Poison never succeeds on retry |
 | DLT | Topic `crawl-jobs.requested.dlt`; original key + bytes; headers: error message, exception type, attempts, original topic/partition/offset. If the job exists, mark it `Failed` with a `FailureReason` | The UI shows the failure |
+| `Status` mapping | `JobStatus` enum + `HasConversion<string>()` | Type-safe; same as the API repo |
+| `UrlHash` | Not mapped; the DB computes it and enforces uniqueness | EF can never write it |
 | Offsets | `EnableAutoCommit=false`; commit after the message is processed or dead-lettered | True at-least-once |
 | Progress + cancel check | After every crawled page: update `PagesCrawled`, re-read `Status` | Live progress, fast cancel; cheap at 200 pages |
 | `PagesCrawled` meaning | Pages fetched as HTML and parsed (the rows with `CrawledAt` set) | Matches the rows that have a ratio |
 | Start page fails | Fetch error after retries, SSRF-blocked or not HTML → job `Failed` with a `FailureReason` | The UI shows why nothing was crawled |
 | Other page fails | Keep it as an uncrawled row, log a `Warning` with `{JobId}` `{Url}`, continue | One bad link doesn't fail the job |
+| Offset reset | `Earliest` | Jobs published before the worker's first start aren't lost |
+| Long crawls | `MaxPollIntervalMs` = 30 min (config) | A long crawl must not get the consumer kicked from the group |
+| Message retry policy | 3 attempts, backoff 2s then 4s, for any non-poison exception; then DLT + job `Failed` | Unknown bugs also end in the DLT instead of looping |
+| SQL retries | EF `EnableRetryOnFailure` | A deadlock retries one statement, not the whole crawl |
+| Concurrency | One message at a time; scale with more containers (≤ 3 partitions) | Simple offsets, no shared DbContext |
+| DLT publish fails | Exception escapes, host stops, no commit; Docker restarts it and the message is redelivered | Never drops a message silently |
+| Dockerfile | Repo root, `aspnet:10.0` (Debian), non-root, same layout as the API's | Compose builds from `../AltevaRCM.Worker` |
+| Poison signal | The processor throws `PoisonMessageException` (unknown `jobId`); the consumer sends it to the DLT without retrying | One place for error routing |
+| Crawl input | `url` and `maxDepth` come from the `CrawlJobs` row; the message only identifies the job | The DB is the source of truth |
+| Status writes | Conditional `ExecuteUpdate … WHERE Status IN (…)`; `StartedAt` kept if already set; `PagesCrawled` reset to 0 on (re)start | Atomic; never overwrites an API cancel |
+| Invalid start URL in the DB | Job `Failed` ("Invalid start URL"), message committed (not DLT) | The message is fine; the job's data isn't |
+| Engine persistence | The engine writes through `IPageRepository` / `IEdgeRepository` / `ICrawlJobRepository` after every page | Live progress; simple |
+| Max pages meaning | Limits HTTP fetches (PDFs and failed fetches count) | Caps network work, the point of a safety limit |
+| Redirects | Row keeps the requested URL; links resolve against the final URL | Edges and rows stay consistent |
+| Self-links | A page's link to its own URL is left out of its links, ratio and edges | Avoids parent = child edges in the tree |
+| Integration test DB | Testcontainers SQL Server 2022 with `docs/schema.sql`; `dotnet test` needs Docker | Tests the real unique indexes |
 | SSRF guard | `SocketsHttpHandler.ConnectCallback`: resolve DNS, reject loopback/private/link-local/CGNAT/unspecified IPs (v4 + v6), connect to the checked IP | Covers redirects and DNS rebinding |
 
 ## Needed from the API repo
 
-- Kafka in `docker-compose.yml`, with `kafka-init` creating `crawl-jobs.requested` (3 partitions) and **`crawl-jobs.requested.dlt`**.
+- ~~Kafka in `docker-compose.yml`, with `kafka-init` creating `crawl-jobs.requested` (3 partitions) and `crawl-jobs.requested.dlt`~~ (done).
 - A `crawler-worker` service built from `../AltevaRCM.Worker`.
 - Optional: a cancel endpoint that sets `Status = Canceled` (the worker already honours it).
 
 ## Tasks
 
 - [x] Interview the user on the open decisions, then fill in this plan
-- [ ] Solution, projects, packages
-- [ ] Domain entities + EF mapping of the existing tables (no migrations)
-- [ ] `IUrlNormalizer` + unit tests
-- [ ] `IDomainLinkRatioCalculator` + unit tests
-- [ ] Idempotent Pages/Edges repository methods; job status + progress
-- [ ] `ILinkExtractor`, `IPageFetcher` (HttpClient + resilience), `ICrawlEngine` (BFS, depth, max pages, dedup, cancel check)
-- [ ] SSRF guard: block internal IPs after DNS resolution, for the start URL, every followed link and every redirect + unit tests
-- [ ] Integration test: crawl local HTML fixtures through a fake `HttpMessageHandler`
-- [ ] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules
-- [ ] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher
+- [x] Solution, projects, project references (packages are added in the step that first needs them)
+- [x] Domain entities + EF mapping of the existing tables (no migrations)
+- [x] `IUrlNormalizer` + unit tests
+- [x] `IDomainLinkRatioCalculator` + unit tests
+- [x] Idempotent Pages/Edges repository methods; job progress + status read (lifecycle updates come with the processor)
+- [x] `ILinkExtractor`, `IPageFetcher`, `ICrawlEngine` (BFS, depth, max pages, dedup, cancel check)
+- [x] SSRF guard (`InternalAddressFilter` + `SafeSocketConnector`) + unit tests for the filter; wired into HttpClient in the Host step
+- [x] Integration test: crawl local HTML fixtures through a fake `HttpMessageHandler`, against SQL Server in Testcontainers
+- [x] `ICrawlJobProcessor`: lifecycle `Pending → Running → Completed/Failed`, redelivery rules + tests (real SQL, mocked engine)
+- [x] Kafka consumer `BackgroundService`: manual commit, message retries, DLT publisher + handler tests; DI wiring in `Program.cs`
+- [x] Dockerfile + .dockerignore at the repo root (image builds)
 - [ ] `/health` (DB + Kafka), Serilog (Console, File, Seq) with `{JobId}` log scopes
-- [ ] Dockerfile; README (how to run, message schema, idempotency, retries, DLQ, limitations)
+- [ ] README (how to run, message schema, idempotency, retries, DLQ, limitations)
 
 ## Verification
 
@@ -124,4 +145,6 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 
 ## Open questions
 
-- None right now. Smaller details (package versions, retry counts and delays) are asked as each step comes up.
+- Consumer step: `AutoOffsetReset` `Earliest` or `Latest`. Two `Pending` test jobs from the API already sit in `crawl-jobs.requested` (partition 0); `Earliest` makes them the first end-to-end test.
+- Canceled jobs: the worker leaves `CompletedAt` to the API's cancel endpoint. Should the worker set it when it stops a canceled crawl?
+- Smaller details (retry counts and delays) are asked as each step comes up.
