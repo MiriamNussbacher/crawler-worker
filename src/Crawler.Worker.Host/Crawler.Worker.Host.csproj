@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Crawler.Worker.Domain\Crawler.Worker.Domain.csproj" />
+    <ProjectReference Include="..\Crawler.Worker.Messages\Crawler.Worker.Messages.csproj" />
+    <ProjectReference Include="..\Crawler.Worker.Repositories\Crawler.Worker.Repositories.csproj" />
+    <ProjectReference Include="..\Crawler.Worker.Services\Crawler.Worker.Services.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

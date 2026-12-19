@@ -68,6 +68,8 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 
 | Decision | Choice | Why |
 |----------|--------|-----|
+| Project settings | Repeated in each csproj (no `Directory.Build.props`); versions pinned inline | Same as the API repo |
+| Test stack | xunit.v3 3.2.2, xunit.runner.visualstudio 3.1.5, Microsoft.NET.Test.Sdk 18.13.0, Moq 4.21.0, coverlet 6.0.4 | Same as the API repo |
 | Host | `WebApplication` + `BackgroundService` consumer + `MapHealthChecks("/health")` (DB + Kafka checks) | Standard health checks and Serilog request logging |
 | Message granularity | One message per job; BFS runs in-process | Matches the fixed contract; depth, max-pages and dedup stay simple |
 | HTML parser | AngleSharp; HTML only if `Content-Type` is `text/html` | HTML5-compliant, handles `<base href>`, CSS selectors |
@@ -100,7 +102,7 @@ Only this repo. `../AltevaRCM` is read-only: the API's publisher, the compose fi
 ## Tasks
 
 - [x] Interview the user on the open decisions, then fill in this plan
-- [ ] Solution, projects, packages
+- [x] Solution, projects, project references (packages are added in the step that first needs them)
 - [ ] Domain entities + EF mapping of the existing tables (no migrations)
 - [ ] `IUrlNormalizer` + unit tests
 - [ ] `IDomainLinkRatioCalculator` + unit tests

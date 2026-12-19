@@ -1,0 +1,13 @@
+# Text files: normalize to LF in the repo and in the working copy (Linux containers, shell scripts)
+* text=auto eol=lf
+
+# Binary files: never convert
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.dll binary
+*.exe binary
